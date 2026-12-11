@@ -2,8 +2,7 @@ package net.blueva.foundation.hologram;
 
 import net.blueva.foundation.reflection.Reflection;
 import net.blueva.foundation.version.Version;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 
@@ -60,9 +59,7 @@ final class HologramPackets {
             return;
         }
         try {
-            Component adventureComponent = LegacyComponentSerializer.legacySection()
-                    .deserialize(legacyText == null ? "" : legacyText);
-            Object nmsComponent = toNmsComponent(adventureComponent);
+            Object nmsComponent = toNmsComponent(legacyText == null ? "" : legacyText);
             if (nmsComponent == null) {
                 return;
             }
@@ -296,17 +293,55 @@ final class HologramPackets {
 
     // ─── Component conversion ──────────────────────────────────────────────
 
-    private static Object toNmsComponent(Component adventureComponent) {
+    /**
+     * Converts legacy text to an NMS chat component. Paper goes through Adventure; Spigot, which
+     * may not have Adventure at all, goes through CraftChatMessage. Nothing outside
+     * {@link AdventureText} names an Adventure type, so this class loads on both.
+     */
+    private static Object toNmsComponent(String legacy) {
+        Object viaPaper = AdventureText.available() ? AdventureText.toVanilla(legacy) : null;
+        return viaPaper != null ? viaPaper : craftChatMessage(legacy);
+    }
+
+    private static Object craftChatMessage(String legacy) {
         try {
-            Class<?> paperAdventureClass = Reflection.findClass("io.papermc.paper.adventure.PaperAdventure");
-            if (paperAdventureClass == null) {
-                return null;
-            }
-            Method asVanilla = paperAdventureClass.getMethod("asVanilla", Component.class);
-            asVanilla.setAccessible(true);
-            return asVanilla.invoke(null, adventureComponent);
+            Class<?> craft = Class.forName(Bukkit.getServer().getClass().getPackage().getName() + ".util.CraftChatMessage");
+            Object[] parts = (Object[]) craft.getMethod("fromString", String.class).invoke(null, legacy);
+            return parts.length > 0 ? parts[0] : null;
         } catch (Throwable ignored) {
             return null;
+        }
+    }
+
+    /** The only place that names Adventure types; loaded lazily, and only when Paper has them. */
+    private static final class AdventureText {
+        private static final Method AS_VANILLA = resolve();
+
+        private AdventureText() {
+        }
+
+        private static Method resolve() {
+            try {
+                Class<?> paper = Class.forName("io.papermc.paper.adventure.PaperAdventure");
+                Method method = paper.getMethod("asVanilla", net.kyori.adventure.text.Component.class);
+                method.setAccessible(true);
+                return method;
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        static boolean available() {
+            return AS_VANILLA != null;
+        }
+
+        static Object toVanilla(String legacy) {
+            try {
+                return AS_VANILLA.invoke(null, net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
+                        .legacySection().deserialize(legacy));
+            } catch (Throwable ignored) {
+                return null;
+            }
         }
     }
 
