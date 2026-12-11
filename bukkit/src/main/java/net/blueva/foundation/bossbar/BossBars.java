@@ -29,6 +29,7 @@ public class BossBars {
     private static final Map<String, Method> METHODS = new ConcurrentHashMap<String, Method>();
     private static volatile Class<?> bossBarClass;
     private static volatile Method createBossBar;
+    private static volatile Object noFlags;
     private static volatile boolean resolved;
 
     protected BossBars() {
@@ -95,7 +96,7 @@ public class BossBars {
         }
 
         try {
-            Object handle = createBossBar.invoke(null, TextAdapter.legacySection(title), barColor, barStyle);
+            Object handle = createBossBar.invoke(null, TextAdapter.legacySection(title), barColor, barStyle, noFlags);
             BfBossBar bar = new BfBossBar(handle);
             bar.setProgress(progress);
             return bar;
@@ -157,8 +158,12 @@ public class BossBars {
                 bossBarClass = Class.forName("org.bukkit.boss.BossBar");
                 Class<?> barColorClass = Class.forName("org.bukkit.boss.BarColor");
                 Class<?> barStyleClass = Class.forName("org.bukkit.boss.BarStyle");
+                // The API only has the form that ends in BarFlag..., so look that one up.
+                Class<?> barFlagClass = Class.forName("org.bukkit.boss.BarFlag");
+                Object none = java.lang.reflect.Array.newInstance(barFlagClass, 0);
                 createBossBar = Bukkit.class.getMethod("createBossBar",
-                        String.class, barColorClass, barStyleClass);
+                        String.class, barColorClass, barStyleClass, none.getClass());
+                noFlags = none;
             } catch (Throwable ignored) {
                 // 1.8: no boss bar API, handles become no-ops
             }
