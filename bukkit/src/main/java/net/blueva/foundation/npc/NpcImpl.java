@@ -532,7 +532,7 @@ final class NpcImpl implements Npc {
             // Spigot (and some Paper builds) always list the player on tab when adding
             // the info entry. Send a delayed info remove so the entity is already spawned
             // before the tab entry is cleared, mirroring how NpcApi hides NPCs from tab.
-            Bukkit.getScheduler().runTaskLater(NpcManager.getPlugin(), () -> {
+            net.blueva.foundation.scheduler.Scheduler.runAtEntityLater(NpcManager.getPlugin(), viewer, (Runnable) () -> {
                 if (viewer.isOnline()) {
                     NpcPackets.sendInfoRemove(viewer, uuid, player.getHandle());
                 }
@@ -594,6 +594,10 @@ final class NpcImpl implements Npc {
     }
 
     private void updateTeamForAll() {
+        // Folia does not implement the Bukkit scoreboard API.
+        if (net.blueva.foundation.scheduler.Scheduler.isFolia()) {
+            return;
+        }
         String entry = player.getInternalName();
         if (entry == null || entry.isEmpty()) {
             entry = uuid.toString();

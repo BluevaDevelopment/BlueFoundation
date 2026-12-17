@@ -352,7 +352,7 @@ final class NpcPacketListener {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
             if (isNpcPacket(msg)) {
-                Bukkit.getScheduler().runTask(NpcManager.getPlugin(), () -> handlePacket(player, msg));
+                net.blueva.foundation.scheduler.Scheduler.runAtEntity(NpcManager.getPlugin(), player, (Runnable) () -> handlePacket(player, msg));
                 return;
             }
             super.channelRead(ctx, msg);

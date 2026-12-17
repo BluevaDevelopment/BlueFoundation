@@ -1,5 +1,6 @@
 package net.blueva.foundation.npc;
 
+import net.blueva.foundation.scheduler.Scheduler;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
@@ -17,7 +18,7 @@ import java.util.List;
 final class NpcManager implements Listener {
 
     private static Plugin plugin;
-    private static int lookAtTaskId = -1;
+    private static Scheduler.Task lookAtTask;
 
     NpcManager(Plugin plugin) {
         NpcManager.plugin = plugin;
@@ -35,9 +36,9 @@ final class NpcManager implements Listener {
 
     void disable() {
         HandlerList.unregisterAll(this);
-        if (lookAtTaskId != -1) {
-            Bukkit.getScheduler().cancelTask(lookAtTaskId);
-            lookAtTaskId = -1;
+        if (lookAtTask != null) {
+            lookAtTask.cancel();
+            lookAtTask = null;
         }
         List<NpcImpl> copy = new ArrayList<>(NpcRegistry.all());
         for (NpcImpl npc : copy) {
@@ -48,20 +49,20 @@ final class NpcManager implements Listener {
     }
 
     private static void startLookAtTask() {
-        lookAtTaskId = Bukkit.getScheduler().runTaskTimer(plugin, () -> {
+        lookAtTask = Scheduler.runTimer(plugin, (Runnable) () -> {
             for (NpcImpl npc : NpcRegistry.all()) {
                 try {
                     npc.updateLookAt();
                 } catch (Throwable ignored) {
                 }
             }
-        }, 10L, 5L).getTaskId();
+        }, 10L, 5L);
     }
 
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         final org.bukkit.entity.Player player = event.getPlayer();
-        Bukkit.getScheduler().runTaskLater(plugin, () -> NpcPacketListener.inject(player), 5L);
+        Scheduler.runAtEntityLater(plugin, player, (Runnable) () -> NpcPacketListener.inject(player), 5L);
     }
 
     @EventHandler
