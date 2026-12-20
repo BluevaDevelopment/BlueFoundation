@@ -39,5 +39,9 @@ final class NumericBlockPlacer extends BlockPlacer {
     void place(Block block, Object handle, boolean physics) {
         int[] numeric = (int[]) handle;
         block.setTypeIdAndData(numeric[0], (byte) numeric[1], physics);
+        // Rails and others reshape themselves when added; setting the data again sticks.
+        if (!physics && block.getData() != numeric[1]) {
+            block.setData((byte) numeric[1], false);
+        }
     }
 }

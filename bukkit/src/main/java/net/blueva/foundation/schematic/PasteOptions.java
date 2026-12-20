@@ -6,6 +6,8 @@ public final class PasteOptions {
     private boolean ignoreAir;
     private boolean physics;
     private boolean blockEntities = true;
+    private boolean entities;
+    private boolean biomes;
     private int blocksPerTick = 5000;
 
     /** Leaves the world untouched where the schematic has air. Off by default. */
@@ -20,9 +22,21 @@ public final class PasteOptions {
         return this;
     }
 
-    /** Restores sign text and container items. On by default. */
+    /** Restores block data such as containers, signs, heads and spawners. On by default. */
     public PasteOptions blockEntities(boolean value) {
         this.blockEntities = value;
+        return this;
+    }
+
+    /** Spawns the entities of the schematic. Off by default. */
+    public PasteOptions entities(boolean value) {
+        this.entities = value;
+        return this;
+    }
+
+    /** Applies the biomes of the schematic. Off by default. */
+    public PasteOptions biomes(boolean value) {
+        this.biomes = value;
         return this;
     }
 
@@ -45,6 +59,14 @@ public final class PasteOptions {
 
     public boolean blockEntities() {
         return blockEntities;
+    }
+
+    public boolean entities() {
+        return entities;
+    }
+
+    public boolean biomes() {
+        return biomes;
     }
 
     public int blocksPerTick() {

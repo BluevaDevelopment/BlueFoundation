@@ -19,5 +19,14 @@ abstract class BlockPlacer {
 
     abstract Material material(Object handle);
 
+    // Reflective: servers rewrite getType() to legacy materials for plugins without api-version.
+    boolean holds(Block block, Object handle) {
+        try {
+            return material(handle) == Block.class.getMethod("getType").invoke(block);
+        } catch (ReflectiveOperationException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
     abstract void place(Block block, Object handle, boolean physics) throws ReflectiveOperationException;
 }

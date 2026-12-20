@@ -48,31 +48,40 @@ final class McEditReader {
             int y = Nbt.number(tag.get("y"), -1);
             int z = Nbt.number(tag.get("z"), -1);
             if (x >= 0 && y >= 0 && z >= 0 && x < width && y < height && z < length) {
-                blockEntities.add(new SchematicBlockEntity(x, y, z, Nbt.string(tag.get("id")), tag));
+                blockEntities.add(SchematicData.blockEntity(x, y, z, Nbt.string(tag.get("id")), tag));
                 dataByIndex.put(x + z * width + y * width * length, tag);
             }
         }
 
-        LegacyStates states = new LegacyStates(blocks, width, length, dataByIndex);
-        List<PaletteEntry> palette = new ArrayList<PaletteEntry>();
-        Map<PaletteEntry, Integer> paletteIds = new HashMap<PaletteEntry, Integer>();
         char[] indices = new char[volume];
-        for (int i = 0; i < volume; i++) {
-            PaletteEntry entry = new PaletteEntry(states.state(i), blocks[i] >> 4, blocks[i] & 15);
-            Integer id = paletteIds.get(entry);
-            if (id == null) {
-                id = palette.size();
-                palette.add(entry);
-                paletteIds.put(entry, id);
-            }
-            indices[i] = (char) id.intValue();
-        }
+        PaletteEntry[] palette = new LegacyStates(blocks, width, length, dataByIndex).palette(indices);
 
         int[] offset = {
                 Nbt.number(schematic.get("WEOffsetX"), 0),
                 Nbt.number(schematic.get("WEOffsetY"), 0),
                 Nbt.number(schematic.get("WEOffsetZ"), 0)};
         return new Schematic(width, height, length, offset, 0,
-                palette.toArray(new PaletteEntry[0]), indices, blockEntities);
+                palette, indices, blockEntities, entities(schematic), null);
+    }
+
+    // Entity positions are those of the world the copy was taken from.
+    private static List<SchematicEntity> entities(Map<String, Object> schematic) {
+        int[] origin = {
+                Nbt.number(schematic.get("WEOriginX"), 0),
+                Nbt.number(schematic.get("WEOriginY"), 0),
+                Nbt.number(schematic.get("WEOriginZ"), 0)};
+        List<SchematicEntity> result = new ArrayList<SchematicEntity>();
+        for (Object element : Nbt.list(schematic.get("Entities"))) {
+            Map<String, Object> tag = Nbt.compound(element);
+            double[] position = tag == null ? null : SchematicData.doubles(tag.get("Pos"));
+            if (position == null) {
+                continue;
+            }
+            for (int i = 0; i < 3; i++) {
+                position[i] -= origin[i];
+            }
+            result.add(SchematicData.entity(position, Nbt.string(tag.get("id")), tag, origin));
+        }
+        return result;
     }
 }

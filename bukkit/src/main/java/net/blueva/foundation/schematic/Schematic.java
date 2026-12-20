@@ -4,6 +4,8 @@ import net.blueva.foundation.scheduler.Scheduler;
 import org.bukkit.Location;
 import org.bukkit.plugin.Plugin;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -26,9 +28,12 @@ public final class Schematic {
     private final PaletteEntry[] palette;
     private final char[] indices;
     private final List<SchematicBlockEntity> blockEntities;
+    private final List<SchematicEntity> entities;
+    private final SchematicBiomes biomes;
 
     Schematic(int width, int height, int length, int[] offset, int dataVersion, PaletteEntry[] palette,
-              char[] indices, List<SchematicBlockEntity> blockEntities) {
+              char[] indices, List<SchematicBlockEntity> blockEntities, List<SchematicEntity> entities,
+              SchematicBiomes biomes) {
         this.width = width;
         this.height = height;
         this.length = length;
@@ -37,6 +42,8 @@ public final class Schematic {
         this.palette = palette;
         this.indices = indices;
         this.blockEntities = Collections.unmodifiableList(blockEntities);
+        this.entities = Collections.unmodifiableList(entities);
+        this.biomes = biomes;
     }
 
     static int volume(int width, int height, int length) throws SchematicFormatException {
@@ -78,6 +85,34 @@ public final class Schematic {
 
     public List<SchematicBlockEntity> blockEntities() {
         return blockEntities;
+    }
+
+    public List<SchematicEntity> entities() {
+        return entities;
+    }
+
+    /**
+     * A copy turned clockwise around the paste target.
+     *
+     * @param degrees a multiple of 90, negative to turn the other way
+     */
+    public Schematic rotate(int degrees) {
+        if (degrees % 90 != 0) {
+            throw new IllegalArgumentException("Rotation must be a multiple of 90 degrees");
+        }
+        Schematic result = this;
+        for (int turns = ((degrees / 90) % 4 + 4) % 4; turns > 0; turns--) {
+            result = SchematicRotation.quarter(result);
+        }
+        return result;
+    }
+
+    /**
+     * Writes the schematic: MCEdit when the name ends in {@code .schematic}, Sponge version 2
+     * otherwise. The numeric format cannot hold newer blocks, which become air.
+     */
+    public void save(Path file) throws IOException {
+        SchematicWriter.write(this, file);
     }
 
     /** The block state string at a position, using current block names. */
@@ -150,6 +185,18 @@ public final class Schematic {
 
     private boolean contains(int x, int y, int z) {
         return x >= 0 && y >= 0 && z >= 0 && x < width && y < height && z < length;
+    }
+
+    PaletteEntry[] palette() {
+        return palette;
+    }
+
+    char[] indices() {
+        return indices;
+    }
+
+    SchematicBiomes biomes() {
+        return biomes;
     }
 
     PaletteEntry entryAt(int x, int y, int z) {

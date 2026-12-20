@@ -1,5 +1,8 @@
 package net.blueva.foundation.schematic;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Block states of a numeric schematic, recovering what pre-1.13 spread over neighbours or block data. */
@@ -27,7 +30,24 @@ final class LegacyStates {
         this.blockEntities = blockEntities;
     }
 
-    BlockState state(int index) {
+    /** Deduplicates the blocks, filling {@code indices} with each position's palette entry. */
+    PaletteEntry[] palette(char[] indices) {
+        List<PaletteEntry> palette = new ArrayList<PaletteEntry>();
+        Map<PaletteEntry, Integer> ids = new HashMap<PaletteEntry, Integer>();
+        for (int i = 0; i < indices.length; i++) {
+            PaletteEntry entry = new PaletteEntry(state(i), blocks[i] >> 4, blocks[i] & 15);
+            Integer id = ids.get(entry);
+            if (id == null) {
+                id = palette.size();
+                palette.add(entry);
+                ids.put(entry, id);
+            }
+            indices[i] = (char) id.intValue();
+        }
+        return palette.toArray(new PaletteEntry[0]);
+    }
+
+    private BlockState state(int index) {
         int id = blocks[index] >> 4;
         int data = blocks[index] & 15;
         if (id == 144) {

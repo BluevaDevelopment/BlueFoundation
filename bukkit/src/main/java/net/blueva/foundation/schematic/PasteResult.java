@@ -10,8 +10,15 @@ public final class PasteResult {
     int placed;
     int unsupported;
     int outsideWorld;
-    int skippedItems;
+    int entities;
+    int failedData;
+    Throwable firstFailure;
     final Set<String> unsupportedStates = new TreeSet<String>();
+
+    /** The cause of the first {@link #failedData()} that threw, or {@code null}. */
+    public Throwable firstFailure() {
+        return firstFailure;
+    }
 
     PasteResult() {
     }
@@ -35,8 +42,13 @@ public final class PasteResult {
         return outsideWorld;
     }
 
-    /** Container items that do not exist on this server. */
-    public int skippedItems() {
-        return skippedItems;
+    /** Entities spawned. */
+    public int entities() {
+        return entities;
+    }
+
+    /** Block entities, entities and biomes the server rejected. */
+    public int failedData() {
+        return failedData;
     }
 }

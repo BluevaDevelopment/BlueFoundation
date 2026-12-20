@@ -18,7 +18,7 @@ import java.util.Map;
 final class SchematicPaster {
 
     private static final Object UNSUPPORTED = new Object();
-    private static final int BLOCK_ENTITY_COST = 16;
+    private static final int DATA_COST = 16;
 
     private final Schematic schematic;
     private final PasteOptions options;
@@ -28,7 +28,8 @@ final class SchematicPaster {
     private final int originZ;
     private final BlockPlacer placer = BlockPlacer.create();
     private final BlockShapes shapes;
-    private final BlockEntityRestorer restorer;
+    private final DataRestorer restorer;
+    private final WorldBiomes worldBiomes = new WorldBiomes();
     private final Map<PaletteEntry, Object> handles = new HashMap<PaletteEntry, Object>();
     private final List<Unit> units = new ArrayList<Unit>();
     private final PasteResult result = new PasteResult();
@@ -42,6 +43,7 @@ final class SchematicPaster {
         int fromZ;
         int toZ;
         List<SchematicBlockEntity> blockEntities;
+        List<SchematicEntity> entities;
     }
 
     SchematicPaster(Schematic schematic, Location target, PasteOptions options) {
@@ -52,7 +54,7 @@ final class SchematicPaster {
         this.originY = target.getBlockY() + schematic.offsetY();
         this.originZ = target.getBlockZ() + schematic.offsetZ();
         this.shapes = new BlockShapes(schematic, placer);
-        this.restorer = new BlockEntityRestorer(schematic.dataVersion(), placer.flattened());
+        this.restorer = DataRestorer.create(placer.flattened());
         split();
     }
 
@@ -67,7 +69,18 @@ final class SchematicPaster {
                 entities.get(key).add(entity);
             }
         }
-        for (int pass = 0; pass < 3; pass++) {
+        Map<Long, List<SchematicEntity>> spawns = new HashMap<Long, List<SchematicEntity>>();
+        if (options.entities()) {
+            for (SchematicEntity entity : schematic.entities()) {
+                Long key = chunkKey((int) Math.floor(originX + entity.x()) >> 4,
+                        (int) Math.floor(originZ + entity.z()) >> 4);
+                if (!spawns.containsKey(key)) {
+                    spawns.put(key, new ArrayList<SchematicEntity>());
+                }
+                spawns.get(key).add(entity);
+            }
+        }
+        for (int pass = 0; pass < 4; pass++) {
             for (int chunkX = originX >> 4; chunkX <= (originX + schematic.width() - 1) >> 4; chunkX++) {
                 for (int chunkZ = originZ >> 4; chunkZ <= (originZ + schematic.length() - 1) >> 4; chunkZ++) {
                     Unit next = new Unit();
@@ -77,7 +90,8 @@ final class SchematicPaster {
                     next.fromZ = Math.max(0, (chunkZ << 4) - originZ);
                     next.toZ = Math.min(schematic.length(), (chunkZ << 4) + 16 - originZ);
                     next.blockEntities = entities.get(chunkKey(chunkX, chunkZ));
-                    if (pass < 2 || next.blockEntities != null) {
+                    next.entities = spawns.get(chunkKey(chunkX, chunkZ));
+                    if (pass < 2 || (pass == 2 ? next.blockEntities != null : next.entities != null)) {
                         units.add(next);
                     }
                 }
@@ -106,6 +120,7 @@ final class SchematicPaster {
         while (unit < units.size()) {
             Unit current = units.get(unit);
             int size = current.pass == 2 ? current.blockEntities.size()
+                    : current.pass == 3 ? current.entities.size()
                     : (current.toX - current.fromX) * (current.toZ - current.fromZ) * schematic.height();
             while (cursor < size) {
                 if (budget <= 0) {
@@ -113,7 +128,10 @@ final class SchematicPaster {
                 }
                 if (current.pass == 2) {
                     restore(current.blockEntities.get(cursor++), minY, maxY);
-                    budget -= BLOCK_ENTITY_COST;
+                    budget -= DATA_COST;
+                } else if (current.pass == 3) {
+                    spawn(current.entities.get(cursor++), minY, maxY);
+                    budget -= DATA_COST;
                 } else {
                     place(current, cursor++, minY, maxY);
                     budget--;
@@ -135,6 +153,9 @@ final class SchematicPaster {
         int z = current.fromZ + position / spanX % spanZ;
         int y = position / (spanX * spanZ);
 
+        if (current.pass == 0) {
+            biome(x, y, z, minY, maxY);
+        }
         PaletteEntry entry = schematic.entryAt(x, y, z);
         boolean air = entry.isAir();
         if (air && options.ignoreAir()) {
@@ -180,6 +201,23 @@ final class SchematicPaster {
         return handle;
     }
 
+    // Biomes are stored in cells of four blocks.
+    private void biome(int x, int y, int z, int minY, int maxY) throws ReflectiveOperationException {
+        SchematicBiomes biomes = schematic.biomes();
+        if (!options.biomes() || biomes == null) {
+            return;
+        }
+        boolean column = !worldBiomes.threeDimensional();
+        int worldY = originY + y;
+        if (worldY < minY || worldY >= maxY || (column ? y != 0 : y % 4 != 0 && y != schematic.height() - 1)) {
+            return;
+        }
+        String key = biomes.at(x, y, z, schematic.width(), schematic.length());
+        if (!worldBiomes.set(world, originX + x, worldY, originZ + z, key)) {
+            result.failedData++;
+        }
+    }
+
     private void restore(SchematicBlockEntity entity, int minY, int maxY) {
         int worldY = originY + entity.y();
         if (entity.x() < 0 || entity.y() < 0 || entity.z() < 0 || entity.x() >= schematic.width()
@@ -188,6 +226,41 @@ final class SchematicPaster {
             return;
         }
         Block block = world.getBlockAt(originX + entity.x(), worldY, originZ + entity.z());
-        restorer.restore(block, entity.data(), result);
+        PaletteEntry entry = schematic.entryAt(entity.x(), entity.y(), entity.z());
+        Object handle = handle(entry);
+        // Data only belongs to the block it was saved with.
+        if (handle == UNSUPPORTED || !placer.holds(block, handle)) {
+            return;
+        }
+        try {
+            restorer.restore(block, entity, entry.state, schematic.dataVersion());
+        } catch (Exception rejected) {
+            fail(rejected);
+        }
+    }
+
+    private void spawn(SchematicEntity entity, int minY, int maxY) {
+        double worldY = originY + entity.y();
+        if (worldY < minY || worldY >= maxY) {
+            return;
+        }
+        Location at = new Location(world, originX + entity.x(), worldY, originZ + entity.z());
+        try {
+            if (restorer.restore(at, entity, new int[]{originX, originY, originZ}, schematic.dataVersion())) {
+                result.entities++;
+            } else {
+                result.failedData++;
+            }
+        } catch (Exception rejected) {
+            fail(rejected);
+        }
+    }
+
+    // One bad entry must not stop the paste; the first cause is kept for diagnosis.
+    private void fail(Exception cause) {
+        result.failedData++;
+        if (result.firstFailure == null) {
+            result.firstFailure = cause;
+        }
     }
 }

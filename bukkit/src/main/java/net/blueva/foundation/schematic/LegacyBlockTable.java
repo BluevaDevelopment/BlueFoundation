@@ -10,11 +10,15 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /** Translation between pre-1.13 numeric blocks and block states. */
 final class LegacyBlockTable {
 
     private static final String RESOURCE = "legacy-blocks.txt";
+
+    private static final Pattern SKULL = Pattern.compile(
+            "(skeleton|wither_skeleton|zombie|player|creeper|dragon)(_wall)?_(skull|head)");
 
     private static LegacyBlockTable instance;
 
@@ -72,13 +76,10 @@ final class LegacyBlockTable {
     /** The closest {@code id * 16 + data} for a state, or {@code -1} when it did not exist before 1.13. */
     int find(BlockState state) {
         String name = state.name();
-        // Skeleton is the skull a 1.12 server shows without extra data.
-        if (name.equals("skeleton_skull")) {
-            return 144 * 16 + 1;
-        }
-        if (name.equals("skeleton_wall_skull")) {
+        // Every head is block 144; the kind lives in the block entity.
+        if (SKULL.matcher(name).matches()) {
             int side = Arrays.asList("north", "south", "east", "west").indexOf(state.get("facing"));
-            return 144 * 16 + 2 + Math.max(0, side);
+            return 144 * 16 + (name.contains("_wall_") ? 2 + Math.max(0, side) : 1);
         }
         List<Integer> keys = byName.get(substitute(name));
         if (keys == null) {

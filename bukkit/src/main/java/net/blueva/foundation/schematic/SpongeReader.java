@@ -8,6 +8,7 @@ import java.util.Map;
 final class SpongeReader {
 
     private static final int FIRST_SCHEM_DATA_VERSION = 1631; // 1.13.2, implied by version 1
+    private static final int FIRST_FLATTENED_DATA_VERSION = 1451;
 
     private SpongeReader() {
     }
@@ -26,7 +27,8 @@ final class SpongeReader {
         if (blocks == null) {
             throw new SchematicFormatException("The schematic has no blocks");
         }
-        PaletteEntry[] palette = palette(Nbt.compound(blocks.get("Palette")));
+        int dataVersion = Nbt.number(schematic.get("DataVersion"), FIRST_SCHEM_DATA_VERSION);
+        PaletteEntry[] palette = palette(Nbt.compound(blocks.get("Palette")), dataVersion);
         char[] indices = indices(Nbt.bytes(blocks.get(version == 3 ? "Data" : "BlockData")), volume, palette.length);
 
         Object blockEntities = blocks.get("BlockEntities");
@@ -36,6 +38,8 @@ final class SpongeReader {
 
         // Before version 3 "Offset" is a world position, and WorldEdit keeps the offset in the metadata.
         int[] offset = Nbt.vector(schematic.get("Offset"));
+        // Version 2 entities are in the same coordinates as that position.
+        int[] entityOrigin = version < 3 ? offset : new int[3];
         if (version < 3) {
             Map<String, Object> metadata = Nbt.compound(schematic.get("Metadata"));
             offset = metadata == null ? new int[3] : new int[]{
@@ -44,11 +48,70 @@ final class SpongeReader {
                     Nbt.number(metadata.get("WEOffsetZ"), 0)};
         }
 
-        return new Schematic(width, height, length, offset, Nbt.number(schematic.get("DataVersion"), FIRST_SCHEM_DATA_VERSION),
-                palette, indices, blockEntities(blockEntities, version));
+        return new Schematic(width, height, length, offset, dataVersion, palette, indices,
+                blockEntities(blockEntities, version),
+                entities(schematic.get("Entities"), version, entityOrigin, width, height, length),
+                biomes(schematic, version, width, height, length));
     }
 
-    private static PaletteEntry[] palette(Map<String, Object> map) throws SchematicFormatException {
+    private static List<SchematicEntity> entities(Object list, int version, int[] origin,
+                                                  int width, int height, int length) {
+        List<SchematicEntity> result = new ArrayList<SchematicEntity>();
+        for (Object element : Nbt.list(list)) {
+            Map<String, Object> tag = Nbt.compound(element);
+            double[] position = tag == null ? null : SchematicData.doubles(tag.get("Pos"));
+            if (position == null) {
+                continue;
+            }
+            // Some writers store version 2 positions already relative.
+            int[] base = inside(position, origin, width, height, length) ? origin : new int[3];
+            for (int i = 0; i < 3; i++) {
+                position[i] -= base[i];
+            }
+            Map<String, Object> data = version == 3 ? Nbt.compound(tag.get("Data")) : tag;
+            String id = Nbt.string(tag.get("Id"));
+            result.add(SchematicData.entity(position, id != null ? id : Nbt.string(tag.get("id")),
+                    data == null ? tag : data, base));
+        }
+        return result;
+    }
+
+    private static boolean inside(double[] position, int[] origin, int width, int height, int length) {
+        int[] size = {width, height, length};
+        for (int i = 0; i < 3; i++) {
+            double relative = position[i] - origin[i];
+            if (relative < -1 || relative > size[i] + 1) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static SchematicBiomes biomes(Map<String, Object> schematic, int version, int width, int height,
+                                          int length) throws SchematicFormatException {
+        Map<String, Object> container = version == 3 ? Nbt.compound(schematic.get("Biomes")) : schematic;
+        if (container == null) {
+            return null;
+        }
+        Map<String, Object> map = Nbt.compound(container.get(version == 3 ? "Palette" : "BiomePalette"));
+        byte[] data = Nbt.bytes(container.get(version == 3 ? "Data" : "BiomeData"));
+        if (map == null || data == null) {
+            return null;
+        }
+        String[] palette = new String[map.size()];
+        for (Map.Entry<String, Object> entry : map.entrySet()) {
+            int index = Nbt.number(entry.getValue(), -1);
+            if (index < 0 || index >= palette.length) {
+                throw new SchematicFormatException("Invalid biome palette index " + index);
+            }
+            palette[index] = entry.getKey();
+        }
+        int volume = width * length * (version == 3 ? height : 1);
+        return new SchematicBiomes(palette, indices(data, volume, palette.length), version == 3);
+    }
+
+    private static PaletteEntry[] palette(Map<String, Object> map, int dataVersion)
+            throws SchematicFormatException {
         if (map == null || map.isEmpty()) {
             throw new SchematicFormatException("The schematic has no palette");
         }
@@ -63,7 +126,10 @@ final class SpongeReader {
         PaletteEntry[] palette = new PaletteEntry[size];
         for (Map.Entry<String, Object> entry : map.entrySet()) {
             BlockState state = BlockNames.modern(BlockState.parse(entry.getKey()));
-            palette[Nbt.number(entry.getValue(), 0)] = new PaletteEntry(state, -1, 0);
+            // A numeric server saved it: keep the ids so joined blocks are computed again.
+            int key = dataVersion < FIRST_FLATTENED_DATA_VERSION ? LegacyBlockTable.get().find(state) : -1;
+            palette[Nbt.number(entry.getValue(), 0)] = new PaletteEntry(state,
+                    key < 0 ? -1 : key >> 4, key < 0 ? 0 : key & 15);
         }
         for (int i = 0; i < size; i++) {
             if (palette[i] == null) {
@@ -108,7 +174,7 @@ final class SpongeReader {
             }
             int[] position = Nbt.vector(tag.get("Pos"));
             Map<String, Object> data = version == 3 ? Nbt.compound(tag.get("Data")) : tag;
-            result.add(new SchematicBlockEntity(position[0], position[1], position[2],
+            result.add(SchematicData.blockEntity(position[0], position[1], position[2],
                     Nbt.string(tag.get("Id")), data == null ? tag : data));
         }
         return result;

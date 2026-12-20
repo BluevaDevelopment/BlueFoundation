@@ -1,6 +1,7 @@
 package net.blueva.foundation.schematic;
 
 import net.blueva.foundation.scheduler.Scheduler;
+import org.bukkit.Location;
 import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
@@ -11,7 +12,8 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Loads {@code .schem} (Sponge 1 to 3) and {@code .schematic} (MCEdit) files without WorldEdit.
+ * Loads {@code .schem} (Sponge 1 to 3) and {@code .schematic} (MCEdit) files and copies areas of
+ * the world, without WorldEdit.
  * The format is detected from the contents, not the file name.
  */
 public class Schematics {
@@ -59,5 +61,19 @@ public class Schematics {
             }
         });
         return future;
+    }
+
+    /**
+     * Copies the box between two corners, with its block data, entities and biomes. Runs over
+     * several ticks.
+     *
+     * @param origin the point the copy is taken from: pasting there restores the original place
+     */
+    public static CompletableFuture<Schematic> capture(Plugin plugin, Location first, Location second,
+                                                      Location origin) {
+        if (plugin == null) {
+            throw new IllegalArgumentException("plugin cannot be null");
+        }
+        return new SchematicCapture(plugin, first, second, origin).start();
     }
 }
