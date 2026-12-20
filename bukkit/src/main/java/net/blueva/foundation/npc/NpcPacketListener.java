@@ -10,6 +10,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
@@ -256,13 +257,27 @@ final class NpcPacketListener {
             return NpcClickEvent.ClickType.RIGHT;
         }
 
-        String repr = action.toString().toUpperCase(Locale.ROOT);
-        NpcClickEvent.ClickType type = classifyByName(repr);
-        if (type != null) {
-            return type;
+        // 1.21 actions are anonymous classes: only the enum their type getter returns tells them apart.
+        for (Method method : action.getClass().getDeclaredMethods()) {
+            if (method.getParameterCount() != 0 || !method.getReturnType().isEnum()) {
+                continue;
+            }
+            try {
+                method.setAccessible(true);
+                String name = ((Enum<?>) method.invoke(action)).name();
+                NpcClickEvent.ClickType type = classifyByName(name);
+                if (type != null) {
+                    return type;
+                }
+                if (name.equals("INTERACT_AT")) {
+                    return NpcClickEvent.ClickType.RIGHT;
+                }
+            } catch (Throwable ignored) {
+            }
         }
 
         // Inspect fields for wrapped enums/objects.
+        NpcClickEvent.ClickType type;
         for (Field field : action.getClass().getDeclaredFields()) {
             try {
                 field.setAccessible(true);
