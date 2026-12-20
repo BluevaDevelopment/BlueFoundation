@@ -194,6 +194,11 @@ public final class BlueFoundation {
         }
     }
 
+    public static class Schematics extends net.blueva.foundation.schematic.Schematics {
+        private Schematics() {
+        }
+    }
+
     public static class Particles extends net.blueva.foundation.particles.Particles {
         private Particles() {
         }
