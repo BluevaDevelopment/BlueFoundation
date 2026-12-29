@@ -98,7 +98,9 @@ final class ScoreboardReflection {
                             Arrays.stream(playerConnectionClass.getSuperclass().getMethods()),
                             Arrays.stream(playerConnectionClass.getMethods())
                     )
-                    .filter(m -> m.getParameterCount() == 1 && m.getParameterTypes()[0] == packetClass)
+                    // shouldHandleMessage(Packet) has the same parameter, and getMethods() has no fixed order.
+                    .filter(m -> m.getReturnType() == void.class
+                            && m.getParameterCount() == 1 && m.getParameterTypes()[0] == packetClass)
                     .findFirst().orElseThrow(NoSuchMethodException::new);
 
             Optional<Class<?>> displaySlotEnum = optionalNmsClass("world.scores", "DisplaySlot");
