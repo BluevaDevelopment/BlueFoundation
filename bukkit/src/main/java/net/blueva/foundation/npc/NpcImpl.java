@@ -6,6 +6,7 @@ import net.blueva.foundation.npc.event.NpcSpawnEvent;
 import net.blueva.foundation.npc.util.NpcAnimation;
 import net.blueva.foundation.npc.util.NpcPose;
 import net.blueva.foundation.reflection.Reflection;
+import net.blueva.foundation.scheduler.Scheduler;
 import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
@@ -16,6 +17,7 @@ import org.bukkit.inventory.ItemStack;
 import java.lang.reflect.Method;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -26,12 +28,17 @@ import java.util.function.Consumer;
  */
 final class NpcImpl implements Npc {
 
+    // The client reads the skin from the info entry, and a client that is still loading takes a while.
+    private static final long INFO_REMOVE_DELAY_TICKS = 40L;
+
     private final UUID uuid;
     private int entityId;
     private NpcPlayer player;
     private Object entityHandle;
     private EntityType entityType = EntityType.PLAYER;
     private final Set<UUID> viewers = Collections.newSetFromMap(new ConcurrentHashMap<UUID, Boolean>());
+
+    private final Map<UUID, Scheduler.Task> pendingInfoRemovals = new ConcurrentHashMap<>();
 
     private Location location;
     private String displayName = "";
@@ -529,14 +536,7 @@ final class NpcImpl implements Npc {
         if (entityType == EntityType.PLAYER) {
             NpcPackets.sendInfoAdd(viewer, player.getHandle());
             NpcPackets.sendSpawn(viewer, handle);
-            // Spigot (and some Paper builds) always list the player on tab when adding
-            // the info entry. Send a delayed info remove so the entity is already spawned
-            // before the tab entry is cleared, mirroring how NpcApi hides NPCs from tab.
-            net.blueva.foundation.scheduler.Scheduler.runAtEntityLater(NpcManager.getPlugin(), viewer, (Runnable) () -> {
-                if (viewer.isOnline()) {
-                    NpcPackets.sendInfoRemove(viewer, uuid, player.getHandle());
-                }
-            }, 2L);
+            scheduleInfoRemove(viewer);
         } else {
             if (!net.blueva.foundation.version.Version.isAtLeast(1, 20)) {
                 return;
@@ -571,7 +571,30 @@ final class NpcImpl implements Npc {
         despawnFrom(viewer, getEntityId());
     }
 
+    /** Removes the info entry once the client has read the skin. Only the last spawn may do it. */
+    private void scheduleInfoRemove(Player viewer) {
+        UUID viewerId = viewer.getUniqueId();
+        cancelInfoRemove(viewerId);
+        Scheduler.Task task = Scheduler.runAtEntityLater(NpcManager.getPlugin(), viewer, (Runnable) () -> {
+            pendingInfoRemovals.remove(viewerId);
+            if (viewer.isOnline()) {
+                NpcPackets.sendInfoRemove(viewer, uuid, player.getHandle());
+            }
+        }, INFO_REMOVE_DELAY_TICKS);
+        if (task != null) {
+            pendingInfoRemovals.put(viewerId, task);
+        }
+    }
+
+    private void cancelInfoRemove(UUID viewerId) {
+        Scheduler.Task task = pendingInfoRemovals.remove(viewerId);
+        if (task != null) {
+            task.cancel();
+        }
+    }
+
     private void despawnFrom(Player viewer, int entityId) {
+        cancelInfoRemove(viewer.getUniqueId());
         NpcPackets.sendDestroy(viewer, entityId);
         if (entityType == EntityType.PLAYER) {
             NpcPackets.sendInfoRemove(viewer, uuid, player.getHandle());

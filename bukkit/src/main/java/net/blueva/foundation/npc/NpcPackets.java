@@ -11,6 +11,7 @@ import org.bukkit.inventory.ItemStack;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -501,10 +502,50 @@ final class NpcPackets {
             }
             Method method = packetClass.getMethod("createPlayerInitializing", java.util.Collection.class);
             method.setAccessible(true);
-            return method.invoke(null, Collections.singletonList(serverPlayer));
+            return unlisted(method.invoke(null, Collections.singletonList(serverPlayer)));
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    /** Keeps the entries of an info packet out of the tab list. */
+    private static Object unlisted(Object packet) {
+        try {
+            for (Field field : packet.getClass().getDeclaredFields()) {
+                if (!List.class.isAssignableFrom(field.getType()) || Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
+                field.setAccessible(true);
+                List<Object> entries = new ArrayList<>();
+                for (Object entry : (List<?>) field.get(packet)) {
+                    entries.add(unlistedEntry(entry));
+                }
+                field.set(packet, entries);
+            }
+        } catch (Throwable ignored) {
+            // The entry stays in the tab list until it is removed.
+        }
+        return packet;
+    }
+
+    private static Object unlistedEntry(Object entry) throws ReflectiveOperationException {
+        List<Class<?>> types = new ArrayList<>();
+        List<Object> values = new ArrayList<>();
+        boolean replaced = false;
+        for (Field field : entry.getClass().getDeclaredFields()) {
+            if (Modifier.isStatic(field.getModifiers())) {
+                continue;
+            }
+            field.setAccessible(true);
+            types.add(field.getType());
+            // "listed" is the first boolean of the record.
+            boolean listed = !replaced && field.getType() == boolean.class;
+            values.add(listed ? Boolean.FALSE : field.get(entry));
+            replaced |= listed;
+        }
+        Constructor<?> constructor = entry.getClass().getDeclaredConstructor(types.toArray(new Class<?>[0]));
+        constructor.setAccessible(true);
+        return constructor.newInstance(values.toArray());
     }
 
     private static Object newModernInfoRemove(UUID uuid) {
