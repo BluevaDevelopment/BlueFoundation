@@ -86,6 +86,9 @@ view.show(viewer, target);
 
 Everything is forgotten when the viewer leaves the server.
 
+`Players.setTime(player, 18000L)` gives one player another time of day, and `null` follows the world
+again. It also covers Spigot 26.1 to 26.3, where `setPlayerTime` does not reach the client.
+
 ## Inventories
 
 `InventoryView` was a class up to 1.20.6 and became an interface in 1.21. Bytecode compiled against

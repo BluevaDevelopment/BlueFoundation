@@ -2,6 +2,7 @@ package net.blueva.foundation.players;
 
 import net.blueva.foundation.npc.NPCs;
 import net.blueva.foundation.reflection.Reflection;
+import net.blueva.foundation.version.Version;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
 import java.util.Set;
@@ -257,5 +258,37 @@ public class Players {
      */
     public static PlayerView view(Plugin plugin) {
         return PlayerView.create(plugin);
+    }
+
+    /**
+     * Changes the time of day a single player sees, stopped at that hour.
+     *
+     * @param time ticks from 0 to 23999, or null to follow the world again
+     */
+    public static void setTime(Player player, Long time) {
+        if (time == null) {
+            player.resetPlayerTime();
+        } else {
+            player.setPlayerTime(time, false);
+        }
+        // Spigot kept the new time without telling the player from 26.1 until 26.4.
+        if (Version.isAtLeast(26, 1) && Version.isOlderThan(26, 4)
+                && !Reflection.classExists("io.papermc.paper.configuration.Configuration")) {
+            sendTime(player);
+        }
+    }
+
+    private static void sendTime(Player player) {
+        try {
+            Object handle = Reflection.getHandle(player);
+            Class<?> clocks = Class.forName("net.minecraft.world.clock.ServerClockManager");
+            Object level = Reflection.getHandle(player.getWorld());
+            Object manager = PacketReflection.method(level.getClass(), clocks).invoke(level);
+            Class<?> packet = Class.forName("net.minecraft.network.protocol.game.ClientboundSetTimePacket");
+            Reflection.sendPacket(player,
+                    PacketReflection.method(clocks, packet, handle.getClass()).invoke(manager, handle));
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // The player gets it the next time the server sends every clock.
+        }
     }
 }
