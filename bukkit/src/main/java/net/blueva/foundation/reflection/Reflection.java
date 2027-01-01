@@ -96,8 +96,18 @@ public class Reflection {
             field.setAccessible(true);
             return field.get(handle);
         } catch (Throwable ignored) {
-            return null;
         }
+
+        // Obfuscated names, on servers from 1.17 on that are not Mojang mapped.
+        for (Field field : handle.getClass().getFields()) {
+            if (field.getType().getSimpleName().equals("PlayerConnection")) {
+                try {
+                    return field.get(handle);
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     public static boolean sendPacket(Player player, Object packet) {
@@ -107,10 +117,11 @@ public class Reflection {
         }
 
         for (Method method : connection.getClass().getMethods()) {
-            if (!method.getName().equals("sendPacket") && !method.getName().equals("send")) {
+            Class<?>[] parameterTypes = method.getParameterTypes();
+            if (!method.getName().equals("sendPacket") && !method.getName().equals("send")
+                    && !isObfuscatedSend(method, parameterTypes)) {
                 continue;
             }
-            Class<?>[] parameterTypes = method.getParameterTypes();
             if (parameterTypes.length != 1 || !parameterTypes[0].isAssignableFrom(packet.getClass())) {
                 continue;
             }
@@ -122,6 +133,12 @@ public class Reflection {
             }
         }
         return false;
+    }
+
+    /** Servers from 1.18 on that are not Mojang mapped have no readable name for it. */
+    private static boolean isObfuscatedSend(Method method, Class<?>[] parameterTypes) {
+        return method.getReturnType() == void.class && parameterTypes.length == 1
+                && parameterTypes[0].getName().equals("net.minecraft.network.protocol.Packet");
     }
 
     public static Method method(Class<?> type, String name, Class<?>... parameters) {
