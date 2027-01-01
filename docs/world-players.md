@@ -56,6 +56,36 @@ modern contract. It returns `null` when there is no block within range.
 Note these cover *players* only. Hiding an arbitrary entity from one viewer needs
 `Player#hideEntity`, which is 1.18+ and has no legacy equivalent in the Bukkit API.
 
+### Different views for different players
+
+`Players.view` changes what one player sees without touching the server (1.18+). It works on the
+packets that leave for that player, so later block changes do not flicker:
+
+```java
+PlayerView view = BlueFoundation.Players.view(plugin); // once, in onEnable
+
+Map<Material, Material> dark = new HashMap<>();
+dark.put(Material.WHITE_CONCRETE, Material.BLACK_CONCRETE);
+view.replaceBlocks(player, dark);
+view.replaceBlocks(player, Collections.emptyMap()); // the real world again
+
+view.close(); // in onDisable
+```
+
+Facing, half and similar properties are kept when both blocks have them. Air cannot be replaced.
+Collisions and mining speed follow the real block on the server and the shown one on the client, so
+replace blocks with others of the same shape and hardness.
+
+`hidePlayer` also removes the player from the viewer's tab list. `hideListed` leaves them there
+(1.19.3+, check `canHideListed()`):
+
+```java
+view.hideListed(viewer, target);
+view.show(viewer, target);
+```
+
+Everything is forgotten when the viewer leaves the server.
+
 ## Inventories
 
 `InventoryView` was a class up to 1.20.6 and became an interface in 1.21. Bytecode compiled against

@@ -247,4 +247,15 @@ public class Players {
             return null;
         }
     }
+
+    /**
+     * Starts changing what single players see: other blocks, or hidden players still listed in the tab.
+     *
+     * @param plugin the plugin that owns the view, which has to close it on disable
+     * @return a new view
+     * @throws UnsupportedOperationException before 1.18
+     */
+    public static PlayerView view(Plugin plugin) {
+        return PlayerView.create(plugin);
+    }
 }
